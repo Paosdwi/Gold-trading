@@ -1,0 +1,70 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700;900&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f2;
+  --surface: #fdfdfa;
+  --text: #1b1a17;
+  --dim: #6f6a5e;
+  --border: #ddd9cd;
+  --accent: #a07d14;
+  --on-accent: #ffffff;
+  --gold: #a07d14;
+  --up: #c23333;
+  --down: #1e7d54;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101014;
+    --surface: #1a1a1f;
+    --text: #f0ede4;
+    --dim: #a8a29a;
+    --border: #2c2c31;
+    --accent: #c9a227;
+    --on-accent: #1a1607;
+    --gold: #c9a227;
+    --up: #e05a5a;
+    --down: #3cb586;
+  }
+}
+
+.font-display {
+  font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}

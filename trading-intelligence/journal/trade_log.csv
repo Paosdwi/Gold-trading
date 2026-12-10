@@ -1,0 +1,3 @@
+trade_id,open_time_tw,close_time_tw,symbol,direction,lots,entry_price,exit_price,stop_loss,take_profit,pnl_usd,pnl_r,entry_reason,chart_before_link,chart_after_link,psychology,discipline_violation,failure_reason,improvement,is_example
+EX-001,2026-12-01 21:35:00,2026-12-01 23:10:00,XAUUSD,LONG,0.02,4200.00,4216.00,4192.00,4216.00,32.00,2.00,【範例】Discount 區下方流動性掃蕩後收回，FVG 回補進場，1:2 R:R,,,【範例】進場前冷靜，按計畫執行，無追價,無,,【範例】續用同一進場檢查清單,TRUE
+EX-002,2026-12-02 21:40:00,2026-12-02 22:05:00,XAUUSD,SHORT,0.02,4250.00,4258.00,4258.00,4234.00,-16.00,-1.00,【範例】Premium 區上方流動性掃蕩後收回，OB 附近進場，1:2 R:R,,,【範例】停損被掃後略感懊惱，但未報復交易,無,【範例】掃蕩後未出現預期的回落，方向判斷正確但時機過早,【範例】下次等待 FVG 形成後再進場，避免掃蕩當根直接進場,TRUE

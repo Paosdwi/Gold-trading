@@ -1,0 +1,13 @@
+{
+  "description": "A news website tracking news that affects gold (XAUUSD) prices, with live gold price and the key drivers behind it.",
+  "entry": "client/dist/index.html",
+  "name": "黃金價格新聞網站",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "huang-jin-jia-ge-xin-wen-wang-zhan",
+  "targets": [
+    "mobile",
+    "desktop",
+    "widget"
+  ]
+}

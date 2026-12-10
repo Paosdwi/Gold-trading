@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-cvm/
+*.tsbuildinfo
+*.db
+*.sqlite
+__pycache__/
+*.pyc
+.env
+.DS_Store
