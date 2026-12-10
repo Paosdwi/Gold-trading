@@ -2,6 +2,7 @@
 """
 部位計算器 position_sizer.py — Project Trading Intelligence 風控模組
 更新日期：2026-12-10（台灣時間 UTC+8）— Vest Instant 帳戶確認版（修訂版）
+2026-12-10 晚間修訂：新增 Vest USD 名目制計算（主要模式）；lot 制改為僅供對照。
 
 商品：XAUUSD（黃金）
 平台：Vest Market — Instant 帳戶（2026-12-10 使用者確認）
@@ -10,10 +11,25 @@
 【已確認事實，2026-12-10 使用者確認】
 - Vest Markets Instant 帳戶，直接購買，不用考核、不用再考，賺到錢可直接出金。
 - 帳戶大小 $2,500 USD，總虧損上限 $100，賠 $100 帳戶就結束（即總回撤 4%）。
-- 分潤比例：使用者表示約 95% 歸使用者，待在出金畫面核實（語氣不完全確定，非官方確認數字）。
-- 點差、手續費、資金費率（funding rate）、合約乘數：待使用者提供，本程式不編數字。
-  本程式預設以 XAUUSD 1 lot = 100 oz 試算（價格每移動 1 USD，1 lot 損益 100 USD），
-  僅為試算假設，不得視為 Vest 正式規格。
+- 分潤比例：使用者表示約 95% 歸使用者；2026-12-10 17:43-17:45 官網文件核實為 95% flat，
+  但使用者仍可在出金畫面再核實一次。
+
+【Vest 官網核實，2026-12-10 17:43-17:45 台北時間，vestmarkets.com / docs / next】
+- 黃金合約 GOLD-PERP，USDC 線性 1:1，交叉保證金 only，最大槓桿 25x；
+  TLL 事件（週末、NFP／CPI／PPI／FOMC 前後、NVDA 財報前後）暫降至 3x。
+- Maker 0%，商品類 Taker 0.0025%；資金費率每小時結算，黃金基礎利率 0%、H=120，
+  17:44-17:45 實測 1 小時資金費率約 0.000093%-0.000097%（瞬時值，會變）。
+- 即時點差 17:45 快照 $0.70（中間價 $3,785.45，bid $3,785.1 / ask $3,785.8），瞬時值，會變。
+- Vest 不公布傳統合約乘數，下單以 USD 名目金額下單——因此本程式以 USD 名目制為主要模式，
+  不再以 1 lot = 100 oz 當作 Vest 規格；lot 制函式僅保留作對照／舊試算，不得用於 Vest 下單。
+
+【USD 名目制公式（主要模式，calculate_vest_notional_position）】
+  盎司數 = 單筆風險 USD ÷ 停損距離（USD/oz）
+  名目金額 = 盎司數 × 進場價
+  保證金 = 名目金額 ÷ 槓桿（平常 25x；TLL 時段 3x）
+  來回 Taker 手續費 = 名目 × 0.0025% × 2；點差成本 = 點差 × 盎司數
+  來回總成本 ≈ 手續費 + 點差成本（資金費率另計，每小時約名目 × 0.000095%）
+  止盈毛利 1:2 = 風險 × 2；分潤後實拿 ≈ 毛利 × 95% − 來回成本
 
 【已確認的新風控（2026-12-10 使用者選定，以此為準）】
 - 單筆風險 $10（0.4%）：需連虧 10 筆才賠滿 $100。
@@ -71,9 +87,20 @@ VOID_NOTE = "已作廢，不得用於實盤 sizing"
 DEFAULT_MAX_TRADES_PER_DAY = 10
 MIN_LOT = 0.01                   # 最小手數
 LOT_STEP = 0.01                  # 手數取整單位
-DEFAULT_CONTRACT_MULTIPLIER = 100.0  # 1 lot = 100 oz；1 USD 移動 = 100 USD/lot（假設，待使用者提供 Vest 實際規格）
+DEFAULT_CONTRACT_MULTIPLIER = 100.0  # 1 lot = 100 oz；僅舊 lot 制對照用，Vest 不用此規格
 DEFAULT_BALANCE_EXAMPLE = 2500.0    # 參考資金（2026-12-10 使用者確認為 2,500 USD）
 DEFAULT_SL_EXAMPLE = 5.0            # 範例停損距離（USD/oz）
+
+# ---------------------------------------------------------------------------
+# Vest 官網核實數字（2026-12-10 17:43-17:45 台北時間；點差／資金費率為瞬時快照，會變）
+# ---------------------------------------------------------------------------
+VEST_TAKER_FEE_PCT = 0.0025          # 商品類 Taker 手續費（官網核實；市價單）
+VEST_MAKER_FEE_PCT = 0.0             # Maker 手續費（官網核實）
+VEST_MAX_LEVERAGE = 25.0            # 黃金最大槓桿（官網核實）
+VEST_TLL_LEVERAGE = 3.0             # TLL 事件期間暫降槓桿（官網核實）
+VEST_PROFIT_SPLIT_PCT = 95.0        # 分潤 95% flat（官網文件核實）
+VEST_SPREAD_SNAPSHOT_USD = 0.70     # 點差快照 2026-12-10 17:45（瞬時值，會變，僅供試算）
+VEST_FUNDING_1H_SNAPSHOT_PCT = 0.000095  # 1 小時資金費率快照 2026-12-10 17:44-17:45（瞬時值，會變）
 
 CONFIRMED_NOTE = "已確認（2026-12-10）"
 TO_PROVIDE_NOTE = "待使用者提供"
@@ -125,6 +152,169 @@ class SizingResult:
     limit_checks: dict = field(default_factory=dict)
     vest_checks: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Vest USD 名目制計算（主要模式）— Vest 下單以 USD 名目金額，不用 lot
+# ---------------------------------------------------------------------------
+
+@dataclass
+class VestNotionalResult:
+    """Vest USD 名目制計算結果，可轉 JSON。"""
+    balance: float
+    risk_usd: float
+    stop_loss_distance: float  # USD/oz
+    entry_price: float
+    ounces: float              # 盎司數 = 風險 ÷ 停損距離
+    notional_usd: float        # 名目金額 = 盎司 × 進場價
+    leverage: float
+    is_tll: bool               # 是否為 TLL 降槓桿時段（3x）
+    margin_usd: float          # 所需保證金 = 名目 ÷ 槓桿
+    margin_vs_account_pct: float
+    margin_fits_account: bool
+    taker_fee_one_way_usd: float
+    taker_fee_round_trip_usd: float
+    spread_cost_usd: float     # 點差成本 = 點差快照 × 盎司數
+    round_trip_cost_usd: float  # 來回成本 = 來回手續費 + 點差成本
+    funding_per_hour_usd: float  # 每小時資金費率成本（快照費率，瞬時值）
+    take_profit_distance: float
+    take_profit_gross_usd: float
+    net_take_profit_usd: float  # 分潤後實拿 ≈ 毛利 × 95% − 來回成本
+    realised_loss_if_stopped_usd: float  # 觸及停損時的實際虧損 ≈ 風險 + 來回成本
+    cost_vs_risk_pct: float     # 來回成本佔單筆風險的比例
+    daily_loss_limit_usd: float = DEFAULT_DAILY_LOSS_USD
+    vest_max_loss_usd: float = VEST_MAX_LOSS_USD
+    remaining_after_one_loss_usd: float = 0.0
+    max_consecutive_losses_to_blowup: int = 0
+    losses_to_daily_limit: int = 0
+    warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def calculate_vest_notional_position(
+        risk_usd: float = DEFAULT_RISK_USD,
+        stop_loss_distance: float = DEFAULT_SL_EXAMPLE,
+        entry_price: float | None = None,
+        leverage: float | None = None,
+        is_tll: bool = False,
+        spread_usd: float = VEST_SPREAD_SNAPSHOT_USD,
+        taker_fee_pct: float = VEST_TAKER_FEE_PCT,
+        funding_1h_pct: float = VEST_FUNDING_1H_SNAPSHOT_PCT,
+        profit_split_pct: float = VEST_PROFIT_SPLIT_PCT,
+        reward_risk_ratio: float = 2.0,
+        balance: float = VEST_ACCOUNT_SIZE_USD,
+        vest_max_loss_usd: float = VEST_MAX_LOSS_USD,
+        daily_loss_limit_usd: float = DEFAULT_DAILY_LOSS_USD) -> VestNotionalResult:
+    """Vest USD 名目制部位計算（主要模式）。
+
+    輸入：單筆風險 USD、停損距離、進場價、槓桿（預設 25x；is_tll=True 時用 3x）。
+    不使用合約乘數、不使用 lot——Vest 官方不公布乘數，下單直接輸 USD 名目金額。
+    點差與資金費率用 2026-12-10 17:44-17:45 官網快照（瞬時值，會變），僅供試算。
+    """
+    if risk_usd <= 0:
+        raise ValueError("單筆風險金額必須大於 0（USD）。")
+    if stop_loss_distance <= 0:
+        raise ValueError("停損距離必須大於 0（USD/oz）。")
+    if entry_price is None or entry_price <= 0:
+        raise ValueError("USD 名目制需要進場價（USD/oz）才能算名目金額與保證金，請提供 --price。")
+    if leverage is None:
+        leverage = VEST_TLL_LEVERAGE if is_tll else VEST_MAX_LEVERAGE
+    if leverage <= 0:
+        raise ValueError("槓桿必須大於 0。")
+
+    ounces = risk_usd / stop_loss_distance
+    notional = round(ounces * entry_price, 2)
+    margin = round(notional / leverage, 2)
+    fee_one_way = round(notional * taker_fee_pct / 100.0, 2)
+    fee_round_trip = round(fee_one_way * 2, 2)
+    spread_cost = round(spread_usd * ounces, 2)
+    round_trip_cost = round(fee_round_trip + spread_cost, 2)
+    funding_per_hour = round(notional * funding_1h_pct / 100.0, 4)
+    tp_distance = stop_loss_distance * reward_risk_ratio
+    tp_gross = round(risk_usd * reward_risk_ratio, 2)
+    net_tp = round(tp_gross * profit_split_pct / 100.0 - round_trip_cost, 2)
+    realised_loss = round(risk_usd + round_trip_cost, 2)
+
+    warnings: list[str] = []
+    if risk_usd >= vest_max_loss_usd:
+        warnings.append(
+            f"硬上限違規：單筆風險 ${risk_usd:.2f} 已達到或超過 Vest 總虧損上限 "
+            f"${vest_max_loss_usd:.2f}，一筆虧損就可能讓帳戶結束，絕對不得以此風險交易。"
+        )
+    elif risk_usd > daily_loss_limit_usd:
+        warnings.append(
+            f"每日上限違規：單筆風險 ${risk_usd:.2f} 已超過每日虧損上限 "
+            f"${daily_loss_limit_usd:.2f}，一筆虧損就觸及當日停手線，請降低單筆風險。"
+        )
+    if margin > balance:
+        warnings.append(
+            f"保證金不足：名目 ${notional:,.2f} 在 {leverage:g}x 槓桿下需保證金 ${margin:,.2f}，"
+            f"已超過帳戶 ${balance:,.2f}，此倉位開不出來。TLL 時段（3x）請縮小名目或觀望。"
+        )
+    elif margin > balance * 0.5:
+        warnings.append(
+            f"保證金佔帳戶過半：需 ${margin:,.2f}，佔帳戶 ${balance:,.2f} 的 "
+            f"{margin / balance * 100:.0f}%，一筆單就鎖住大半資金，請縮小名目。"
+        )
+    if is_tll:
+        warnings.append(
+            "TLL 時段提醒：Vest 黃金槓桿暫降至 3x，保證金為平常 25x 的約 8.3 倍，"
+            "數據前 5 分鐘停手、前後 15 分鐘不追價。"
+        )
+
+    notes = [
+        "Vest 下單以 USD 名目金額，不用 lot；本結果的名目金額可直接對照 Vest 下單面板。",
+        f"點差 ${spread_usd:.2f}、資金費率 {funding_1h_pct}%／小時為 2026-12-10 17:44-17:45 官網快照，"
+        "瞬時值，會隨行情變動，僅供試算。",
+        "虧損假設由使用者全額承擔（假設，虧損是否也分攤待核實）；分潤 95% flat 為官網文件核實。",
+        "計算結果僅為風控試算，不構成交易建議，不保證獲利。",
+    ]
+    return VestNotionalResult(
+        balance=balance, risk_usd=round(risk_usd, 2),
+        stop_loss_distance=stop_loss_distance, entry_price=entry_price,
+        ounces=round(ounces, 4), notional_usd=notional, leverage=leverage, is_tll=is_tll,
+        margin_usd=margin, margin_vs_account_pct=round(margin / balance * 100, 1),
+        margin_fits_account=margin <= balance,
+        taker_fee_one_way_usd=fee_one_way, taker_fee_round_trip_usd=fee_round_trip,
+        spread_cost_usd=spread_cost, round_trip_cost_usd=round_trip_cost,
+        funding_per_hour_usd=funding_per_hour,
+        take_profit_distance=round(tp_distance, 2), take_profit_gross_usd=tp_gross,
+        net_take_profit_usd=net_tp, realised_loss_if_stopped_usd=realised_loss,
+        cost_vs_risk_pct=round(round_trip_cost / risk_usd * 100, 1),
+        daily_loss_limit_usd=daily_loss_limit_usd, vest_max_loss_usd=vest_max_loss_usd,
+        remaining_after_one_loss_usd=round(vest_max_loss_usd - risk_usd, 2),
+        max_consecutive_losses_to_blowup=survival_losses(risk_usd, vest_max_loss_usd),
+        losses_to_daily_limit=int(daily_loss_limit_usd // risk_usd) if risk_usd > 0 else 0,
+        warnings=warnings, notes=notes)
+
+
+def print_vest_notional_report(result: VestNotionalResult) -> None:
+    """印出 Vest USD 名目制摘要 + JSON。"""
+    print("=" * 60)
+    print("XAUUSD 部位計算報告 — Vest USD 名目制（主要模式）")
+    print("=" * 60)
+    print(f"平台：Vest Market — Instant 帳戶｜帳戶 ${result.balance:,.0f}｜總虧損上限 ${result.vest_max_loss_usd:g}，賠滿即結束")
+    print(f"單筆風險：${result.risk_usd:.2f}（已確認 $10）｜每日上限 ${result.daily_loss_limit_usd:g}，虧 {result.losses_to_daily_limit} 筆即停手")
+    print(f"進場價：${result.entry_price:,.2f}｜停損距離：{result.stop_loss_distance} USD/oz｜止盈距離（1:2）：{result.take_profit_distance} USD/oz")
+    print("-" * 60)
+    print(f"部位：{result.ounces:.2f} oz｜名目金額：${result.notional_usd:,.2f}（Vest 下單直接輸此名目金額）")
+    print(f"槓桿：{result.leverage:g}x{'（TLL 降槓桿時段）' if result.is_tll else '（平常）'}｜所需保證金：${result.margin_usd:,.2f}（佔帳戶 {result.margin_vs_account_pct}%）")
+    print(f"來回 Taker 手續費：${result.taker_fee_round_trip_usd:.2f}（單邊 ${result.taker_fee_one_way_usd:.2f}，費率 0.0025%）")
+    print(f"點差成本：${result.spread_cost_usd:.2f}（點差快照 $0.70 × {result.ounces:.2f} oz）")
+    print(f"來回總成本：${result.round_trip_cost_usd:.2f}，佔單筆風險 {result.cost_vs_risk_pct}%｜資金費率：約 ${result.funding_per_hour_usd:.4f}／小時")
+    print(f"止盈毛利（1:2）：${result.take_profit_gross_usd:.2f}｜分潤後實拿（扣成本後）：約 ${result.net_take_profit_usd:.2f}")
+    print(f"觸及停損時實際虧損：約 ${result.realised_loss_if_stopped_usd:.2f}（風險 ${result.risk_usd:.2f} + 來回成本 ${result.round_trip_cost_usd:.2f}）")
+    print(f"距離爆倉還剩：${result.remaining_after_one_loss_usd:.2f}｜還能承受連虧：{result.max_consecutive_losses_to_blowup} 筆")
+    if result.warnings:
+        print()
+        print("【警告】")
+        for warning in result.warnings:
+            print(f"  ⚠ {warning}")
+    print()
+    for note in result.notes:
+        print(f"註：{note}")
+    print("=" * 60)
+    print(json.dumps(asdict(result), ensure_ascii=False, indent=2))
 
 
 # ---------------------------------------------------------------------------
@@ -377,8 +567,10 @@ def check_vest_rules(result: SizingResult,
 
     已確認：Instant 帳戶，直接購買不用考核，賺到錢可直接出金；
     帳戶大小 $2,500，總虧損上限 $100（總回撤 4%），賠滿即帳戶結束。
-    未確認：分潤比例、點差、手續費、資金費率、每日回撤上限、合約乘數
-    （皆為「待使用者提供」，本程式不假設數字）。
+    官網核實（2026-12-10 17:43-17:45）：分潤 95% flat、Maker 0%／商品 Taker 0.0025%、
+    資金費率每小時（黃金基礎利率 0%、H=120）、最大槓桿 25x／TLL 3x、點差快照 $0.70。
+    仍待確認：每日回撤上限（Vest 文件稱無每日硬上限，僅 $100 靜態回撤）、獲利目標；
+    合約乘數：Vest 不公布，下單以 USD 名目金額，見 USD 名目制計算。
     """
     vest: dict = {}
     warnings = list(result.warnings)
@@ -412,15 +604,24 @@ def check_vest_rules(result: SizingResult,
     }
     vest["分潤比例"] = {
         "value_pct": 95.0,
-        "label": "約 95% 歸使用者",
-        "status": "使用者表示約 95%，待在出金畫面核實（語氣不完全確定，非官方確認數字）",
-        "note": "以單筆 $10、1:2 為例：毛利 $20，分潤後實拿約 $19；虧損 $10 假設由使用者全額承擔"
-                "（此為假設，虧損是否也分攤待核實）。",
+        "label": "95% flat 歸使用者",
+        "status": "官網文件核實（2026-12-10 17:43-17:45）；使用者亦可在出金畫面再核實一次",
+        "note": "以單筆 $10、1:2 為例：毛利 $20，分潤後實拿約 $19（未扣交易成本；扣來回成本約 $1.78 後約 $17.22）；"
+                "虧損 $10 假設由使用者全額承擔（此為假設，虧損是否也分攤待核實）。",
     }
-    vest["點差／手續費／資金費率"] = {"value": None, "status": TO_PROVIDE_NOTE}
+    vest["點差／手續費／資金費率"] = {
+        "taker_fee_pct": VEST_TAKER_FEE_PCT, "maker_fee_pct": VEST_MAKER_FEE_PCT,
+        "spread_snapshot_usd": VEST_SPREAD_SNAPSHOT_USD,
+        "funding_1h_snapshot_pct": VEST_FUNDING_1H_SNAPSHOT_PCT,
+        "status": "官網核實（2026-12-10 17:43-17:45）；點差與資金費率為瞬時快照，會變",
+    }
+    vest["槓桿"] = {
+        "max_leverage": VEST_MAX_LEVERAGE, "tll_leverage": VEST_TLL_LEVERAGE,
+        "status": "官網核實（2026-12-10 17:43-17:45）；TLL 事件期間暫降至 3x",
+    }
     vest["合約乘數"] = {
-        "value": result.contract_multiplier,
-        "status": "假設試算（1 lot = 100 oz），" + TO_PROVIDE_NOTE,
+        "value": None,
+        "status": "Vest 不公布傳統合約乘數，下單以 USD 名目金額；請用 USD 名目制計算，lot 制僅供對照",
     }
 
     # 硬上限一致性：$100 應等於餘額 × 4%
@@ -477,9 +678,12 @@ def check_vest_rules(result: SizingResult,
         "舊暫定風控已作廢：單筆 0.8%（$20）、每日 2%（$50）、每週 5%（$125），"
         "不得再用於實盤 sizing。",
         "資金已確認 2,500 USD（2026-12-10 使用者確認）；使用前請再確認最新餘額。",
-        "分潤比例約 95%（使用者表示，待在出金畫面核實）；虧損假設全額由使用者承擔"
-        "（假設，虧損是否也分攤待核實）。",
-        "點差、手續費、資金費率、合約乘數、每日回撤上限：待使用者提供，本程式不假設數字。",
+        "分潤比例 95% flat（官網文件核實 2026-12-10；使用者亦可在出金畫面再核實）；"
+        "虧損假設全額由使用者承擔（假設，虧損是否也分攤待核實）。",
+        "手續費 Maker 0%／商品 Taker 0.0025%、最大槓桿 25x／TLL 3x（官網核實）；"
+        "點差 $0.70、資金費率約 0.000095%/小時為 17:44-17:45 快照，瞬時值，會變。",
+        "合約乘數：Vest 不公布，下單以 USD 名目金額；請用 USD 名目制（--notional），lot 制僅供對照。",
+        "每日回撤上限：Vest 文件稱無每日硬上限，僅 $100 靜態回撤；獲利目標待確認。",
         "計算結果僅為風控試算，不構成交易建議，不保證獲利。",
     ]
     return result
@@ -585,13 +789,42 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--daily-loss-limit-usd", type=float, default=DEFAULT_DAILY_LOSS_USD,
                         help="每日虧損上限（USD），預設 20（已確認；虧 2 筆即停手）。舊 2%／$50 已作廢。")
     parser.add_argument("--profit-split-pct", type=float, default=95.0,
-                        help="分潤比例 %（歸使用者），預設 95（使用者表示約 95%，待在出金畫面核實；非官方確認數字）。")
+                        help="分潤比例 %（歸使用者），預設 95（官網文件核實 95% flat）。")
+    parser.add_argument("--notional", action="store_true",
+                        help="Vest USD 名目制（主要模式）：以 USD 名目金額計算部位、保證金與來回成本，需搭配 --price。")
+    parser.add_argument("--price", type=float, default=None,
+                        help="進場價（USD/oz）；--notional 模式必填，一般模式選填（提供時計算停損／止盈價）。")
+    parser.add_argument("--leverage", type=float, default=None,
+                        help="槓桿倍數；--notional 模式用，預設平常 25x，--tll 時用 3x。")
+    parser.add_argument("--tll", action="store_true",
+                        help="TLL 降槓桿時段（週末、NFP／CPI／PPI／FOMC 前後、NVDA 財報前後）：槓桿暫降至 3x。")
+    parser.add_argument("--spread", type=float, default=VEST_SPREAD_SNAPSHOT_USD,
+                        help="點差（USD/oz），預設 0.70（2026-12-10 17:45 快照，瞬時值）。")
     args = parser.parse_args(argv)
+
+    if args.notional:
+        if args.price is None:
+            print("輸入錯誤：--notional（USD 名目制）需要進場價，請提供 --price，例如 --price 3793.1。", file=sys.stderr)
+            return 2
+        try:
+            vest_result = calculate_vest_notional_position(
+                risk_usd=args.risk_usd, stop_loss_distance=args.stop_loss,
+                entry_price=args.price, leverage=args.leverage, is_tll=args.tll,
+                spread_usd=args.spread, profit_split_pct=args.profit_split_pct,
+                reward_risk_ratio=args.rr, balance=args.balance,
+                vest_max_loss_usd=args.vest_max_loss_usd,
+                daily_loss_limit_usd=args.daily_loss_limit_usd)
+        except ValueError as exc:
+            print(f"輸入錯誤：{exc}", file=sys.stderr)
+            return 2
+        print_vest_notional_report(vest_result)
+        return 1 if vest_result.warnings else 0
 
     try:
         result = calculate_position_size(
             balance=args.balance, risk_pct=args.risk_pct, risk_usd=args.risk_usd,
-            stop_loss_distance=args.stop_loss, entry_price=args.entry,
+            stop_loss_distance=args.stop_loss,
+            entry_price=args.entry if args.entry is not None else args.price,
             contract_multiplier=args.multiplier, reward_risk_ratio=args.rr,
             vest_max_loss_usd=args.vest_max_loss_usd,
             daily_loss_limit_usd=args.daily_loss_limit_usd,

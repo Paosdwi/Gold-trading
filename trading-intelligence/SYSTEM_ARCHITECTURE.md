@@ -37,7 +37,7 @@
 |---|---|---|---|
 | 資料抓取 | `data/fetch_xauusd.py` | ✅ 已實作並實測通過 | gold-api 現貨價 + Yahoo GC=F OHLCV（D1/H4/H1/M15；H4 由 1h 聚合），存 `data/raw/`，附來源、抓取時間、資料時間戳；Yahoo 429 重試 2 次、失敗 fallback 與明確錯誤 |
 | 技術分析 | `analysis/technical.py` | ✅ 已實作並實測通過 | Market Structure、BOS/CHoCH（swing high/low，預設 N=5）、Liquidity Sweep、FVG、Order Block、Premium/Discount（0.5 Equilibrium）、SNR、Previous Day High/Low、三盤區間；同時輸出多頭／空頭／觀望三情境與成立／失效條件；資料不足時輸出「無法判斷」 |
-| 風控計算 | `risk/position_sizer.py` | ✅ 已實作並實測通過（2026-12-10 更新為已確認風控） | 依餘額、停損距離、合約乘數（預設 1 lot = 100 oz）算手數、風險金額、1:2 止盈；已確認上限檢查（單筆 $10、每日 $20、總硬上限 $100）；輸出距離爆倉還剩多少 USD、還能承受幾筆連虧 |
+| 風控計算 | `risk/position_sizer.py` | ✅ 已實作並實測通過（2026-12-10 更新為已確認風控；晚間改為 Vest USD 名目制為主） | Vest USD 名目制（`--notional --price`）：依風險 USD 與停損距離算盎司數、名目金額、保證金（25x／TLL 3x）、來回成本（Taker 0.0025%＋點差快照 $0.70）與分潤後實拿；lot 制（1 lot = 100 oz）僅供對照；已確認上限檢查（單筆 $10、每日 $20、總硬上限 $100）；輸出距離爆倉還剩多少 USD、還能承受幾筆連虧 |
 | 交易日誌 | `journal/trade_log.csv`、`journal/README.md` | ✅ 已建立 | 20 欄日誌（含 `is_example` 標記，現有 2 列皆為範例、非真實交易）；README 含填寫規範、R 倍數計算、可直接執行的每週六績效報告模板 |
 | 回測 | `backtest/backtest_ict_snr.py` | ✅ 骨架已實作並實測，結果不可靠（見 §6） | ICT+SNR 可程式化規則、點差／滑價／手續費參數、70/30 樣本外切分、禁未來函數（下一根開盤進場）；Win Rate、R:R、Expectancy、Profit Factor、Max Drawdown、Sharpe、最大連虧、MAE/MFE、時段績效 |
 | 情報自動化模板 | `automation/*.md` | ✅ 模板已建立（優先項目） | 每日情報、倫敦盤前計畫、紐約盤前更新、重大數據前 30 分鐘提醒邏輯、每週六績效報告模板 |
@@ -181,7 +181,7 @@ cd ~/workspace/trading-intelligence
 python3 data/fetch_xauusd.py                                   # 抓取最新行情
 python3 analysis/technical.py --file data/raw/gcf_1d_20261210.csv --timeframe D1
 python3 analysis/technical.py                                  # 預設用最新 15m 資料
-python3 risk/position_sizer.py                                 # 預設：2,500 USD、單筆 $10、SL 5 USD → 0.02 lot，1:2 止盈贏 $20
+python3 risk/position_sizer.py --notional --price 3793.1 --sl 5  # Vest 名目制：2,500 USD、單筆 $10、SL 5 USD → 2.00 oz、名目 $7,586、保證金 $303（25x）；加 --tll 時 3x 保證金 $2,529 超過帳戶
 python3 risk/position_sizer.py --risk-usd 10 --sl 5 --daily-loss-usd 20  # 每日已虧 $20 時應停手（exit 1）
 python3 backtest/backtest_ict_snr.py                           # 即時抓 Yahoo 6 個月日線回測
 python3 backtest/backtest_ict_snr.py --file data/raw/gcf_1d_20261210.csv
